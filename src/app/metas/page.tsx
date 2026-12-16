@@ -28,11 +28,11 @@ import {
   monthTitle,
   monthsOfYear,
 } from "@/lib/goal-month";
-import type { GoalCadence, GoalPriority, GoalStatus } from "@/lib/types";
+import type { GoalCadence, GoalPriority } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type SortKey = "prazo" | "progresso" | "prioridade" | "criacao";
-type StatusFilter = "todas" | GoalStatus;
+type StatusTab = "pendentes" | "concluidas";
 type MonthFilter = string | "todas";
 
 export default function MetasPage() {
@@ -43,7 +43,7 @@ export default function MetasPage() {
 
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>("todas");
-  const [status, setStatus] = useState<StatusFilter>("todas");
+  const [statusTab, setStatusTab] = useState<StatusTab>("pendentes");
   const [priority, setPriority] = useState<GoalPriority | "todas">("todas");
   const [cadence, setCadence] = useState<GoalCadence | "todas">("todas");
   const [sort, setSort] = useState<SortKey>("prazo");
@@ -70,8 +70,11 @@ export default function MetasPage() {
     }
 
     const param = params.get("status");
-    if (param === "ativa" || param === "concluida" || param === "pausada") {
-      setStatus(param);
+    if (param === "concluida") {
+      setStatusTab("concluidas");
+      if (!mesValido) setMonth("todas");
+    } else if (param === "ativa" || param === "pausada") {
+      setStatusTab("pendentes");
       if (!mesValido) setMonth("todas");
     }
     const prio = params.get("priority");
@@ -83,14 +86,16 @@ export default function MetasPage() {
     urlReady.current = true;
   }, []);
 
-  // mantém o mês na URL (permite compartilhar/recarregar já no mês escolhido)
+  // mantém o mês e a aba na URL (compartilhar/recarregar já no escolhido)
   useEffect(() => {
     if (!urlReady.current) return;
     const url = new URL(window.location.href);
     if (month === "todas") url.searchParams.delete("mes");
     else url.searchParams.set("mes", month);
+    if (statusTab === "concluidas") url.searchParams.set("status", "concluida");
+    else url.searchParams.delete("status");
     window.history.replaceState(null, "", url.toString());
-  }, [month]);
+  }, [month, statusTab]);
 
   const views = useMemo(() => buildGoalViews(state), [state]);
 
@@ -122,12 +127,12 @@ export default function MetasPage() {
     if (month !== "todas") setMonth(`${nextYear}-${month.slice(5, 7)}`);
   };
 
-  const filtered = useMemo(() => {
+  // escopo atual: mês escolhido + busca/categoria/prioridade/período
+  const base = useMemo(() => {
     const term = search.trim().toLowerCase();
-    let list = views.filter((v) => {
+    return views.filter((v) => {
       if (month !== "todas" && v.month !== month) return false;
       if (category !== "todas" && v.goal.categoryId !== category) return false;
-      if (status !== "todas" && v.goal.status !== status) return false;
       if (priority !== "todas" && v.goal.priority !== priority) return false;
       if (cadence !== "todas" && v.goal.cadence !== cadence) return false;
       if (
@@ -139,13 +144,22 @@ export default function MetasPage() {
         return false;
       return true;
     });
+  }, [views, search, category, priority, cadence, month]);
+
+  const statusCounts = useMemo(() => {
+    const done = base.filter((v) => v.goal.status === "concluida").length;
+    return { pendentes: base.length - done, concluidas: done };
+  }, [base]);
+
+  const filtered = useMemo(() => {
+    let list = base.filter((v) =>
+      statusTab === "concluidas"
+        ? v.goal.status === "concluida"
+        : v.goal.status !== "concluida",
+    );
 
     const priorityRank: Record<GoalPriority, number> = { urgente: 0, alta: 1, media: 2, baixa: 3 };
-    const statusRank: Record<GoalStatus, number> = { ativa: 0, pausada: 1, concluida: 2 };
     list = [...list].sort((a, b) => {
-      if (a.goal.status !== b.goal.status) {
-        return statusRank[a.goal.status] - statusRank[b.goal.status];
-      }
       if (sort === "prazo") {
         const ad = a.deadline.daysLeft ?? 99999;
         const bd = b.deadline.daysLeft ?? 99999;
@@ -157,17 +171,15 @@ export default function MetasPage() {
       return b.goal.createdAt.localeCompare(a.goal.createdAt);
     });
     return list;
-  }, [views, search, category, status, priority, cadence, sort, month]);
+  }, [base, statusTab, sort]);
 
   const activeFilters =
     (category !== "todas" ? 1 : 0) +
-    (status !== "todas" ? 1 : 0) +
     (priority !== "todas" ? 1 : 0) +
     (cadence !== "todas" ? 1 : 0);
 
-  const selectedMonthTotal = month !== "todas" ? filtered.length : 0;
-  const filteredDone = filtered.filter((v) => v.goal.status === "concluida").length;
-  const filteredPending = filtered.length - filteredDone;
+  const otherTab: StatusTab = statusTab === "pendentes" ? "concluidas" : "pendentes";
+  const otherTabCount = statusCounts[otherTab];
 
   return (
     <div className="space-y-5">
@@ -398,7 +410,7 @@ export default function MetasPage() {
         </div>
 
         {filtersOpen ? (
-          <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-3">
             <div>
               <p className="mb-1.5 text-[13px] font-semibold text-ink-soft">Categoria</p>
               <select
@@ -412,19 +424,6 @@ export default function MetasPage() {
                     {c.name}
                   </option>
                 ))}
-              </select>
-            </div>
-            <div>
-              <p className="mb-1.5 text-[13px] font-semibold text-ink-soft">Status</p>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as StatusFilter)}
-                className="h-10 w-full rounded-xl border border-line bg-surface px-3 text-[13px] text-ink focus:border-iris focus:outline-none"
-              >
-                <option value="todas">Todos</option>
-                <option value="ativa">Ativas</option>
-                <option value="concluida">Concluídas</option>
-                <option value="pausada">Pausadas</option>
               </select>
             </div>
             <div>
@@ -461,7 +460,69 @@ export default function MetasPage() {
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="space-y-2">
+        {/* abas: pendentes ou concluídas, antes de mostrar as metas */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="Situação das metas"
+            className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface p-1 shadow-card"
+          >
+            {(
+              [
+                { key: "pendentes", label: "Pendentes", dot: "bg-amber" },
+                { key: "concluidas", label: "Concluídas", dot: "bg-jade" },
+              ] as const
+            ).map((tab) => {
+              const active = statusTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-pressed={active}
+                  data-status-tab={tab.key}
+                  onClick={() => setStatusTab(tab.key)}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-semibold transition-all sm:px-3",
+                    active
+                      ? "bg-iris text-white shadow-card"
+                      : "text-ink-soft hover:bg-ink/[0.04] hover:text-ink",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "h-1.5 w-1.5 shrink-0 rounded-full",
+                      active ? "bg-white/80" : tab.dot,
+                    )}
+                    aria-hidden
+                  />
+                  {tab.label}
+                  <span
+                    className={cn(
+                      "rounded-pill px-1.5 py-0.5 text-[10.5px] font-bold tabular",
+                      active ? "bg-white/20 text-white" : "bg-ink/[0.06] text-ink-soft",
+                    )}
+                  >
+                    {statusCounts[tab.key]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {month !== "todas" ? (
+            <button
+              type="button"
+              onClick={() => setMonth("todas")}
+              className="text-[12px] font-semibold text-iris transition-colors hover:underline"
+            >
+              Ver todas as metas
+            </button>
+          ) : null}
+        </div>
+
         <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-ink-faint">
           {month !== "todas" ? (
             <>
@@ -469,42 +530,25 @@ export default function MetasPage() {
               <span aria-hidden className="text-line">
                 ·
               </span>
-              <span>
-                {filtered.length} {filtered.length === 1 ? "meta" : "metas"}
-                {monthCards.find((m) => m.key === month)?.total !== selectedMonthTotal
-                  ? ` de ${monthCards.find((m) => m.key === month)?.total ?? 0}`
-                  : ""}
-                {activeFilters ? " com filtros" : ""}
-              </span>
             </>
-          ) : (
-            <span>
-              {filtered.length} {filtered.length === 1 ? "meta" : "metas"}
-              {activeFilters ? " com filtros" : ""}
-            </span>
-          )}
-          {filtered.length ? (
+          ) : null}
+          <span>
+            {base.length} {base.length === 1 ? "meta" : "metas"}
+            {activeFilters ? " com filtros" : ""}
+          </span>
+          {base.length ? (
             <>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-amber" aria-hidden />
-                {filteredPending} {filteredPending === 1 ? "pendente" : "pendentes"}
+                {statusCounts.pendentes} {statusCounts.pendentes === 1 ? "pendente" : "pendentes"}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-jade" aria-hidden />
-                {filteredDone} {filteredDone === 1 ? "concluída" : "concluídas"}
+                {statusCounts.concluidas} {statusCounts.concluidas === 1 ? "concluída" : "concluídas"}
               </span>
             </>
           ) : null}
         </p>
-        {month !== "todas" ? (
-          <button
-            type="button"
-            onClick={() => setMonth("todas")}
-            className="text-[12px] font-semibold text-iris transition-colors hover:underline"
-          >
-            Ver todas as metas
-          </button>
-        ) : null}
       </div>
 
       {filtered.length === 0 ? (
@@ -512,16 +556,23 @@ export default function MetasPage() {
           icon={<Search className="h-5 w-5" />}
           title={
             month !== "todas"
-              ? `Nenhuma meta em ${monthTitle(month)}`
-              : "Nenhuma meta encontrada"
+              ? `Nenhuma meta ${statusTab === "pendentes" ? "pendente" : "concluída"} em ${monthTitle(month)}`
+              : `Nenhuma meta ${statusTab === "pendentes" ? "pendente" : "concluída"} encontrada`
           }
           description={
-            month !== "todas"
-              ? "Troque de mês nos cartões acima ou veja todas as metas de uma vez."
-              : "Ajuste os filtros ou cadastre uma nova meta para começar a acompanhar."
+            otherTabCount > 0
+              ? `Você tem ${otherTabCount} ${otherTab === "pendentes" ? "pendente" : "concluída"}${otherTabCount === 1 ? "" : "s"} aqui.`
+              : month !== "todas"
+                ? "Troque de mês nos cartões acima ou veja todas as metas de uma vez."
+                : "Ajuste os filtros ou cadastre uma nova meta para começar a acompanhar."
           }
           action={
             <div className="flex flex-wrap justify-center gap-2">
+              {otherTabCount > 0 ? (
+                <Button variant="secondary" onClick={() => setStatusTab(otherTab)}>
+                  Ver {otherTab === "pendentes" ? "pendentes" : "concluídas"} ({otherTabCount})
+                </Button>
+              ) : null}
               {month !== "todas" ? (
                 <Button variant="secondary" onClick={() => setMonth("todas")}>
                   Ver todas as metas
