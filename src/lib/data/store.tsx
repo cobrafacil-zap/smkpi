@@ -114,6 +114,34 @@ const StoreContext = createContext<StoreContextValue | null>(null);
 const nowIso = () => new Date().toISOString();
 
 /**
+ * Meta que bate 100% (etapas e/ou métrica) vira concluída sozinha.
+ * Vale para qualquer ação que mexa no progresso e para o estado carregado.
+ */
+function autoCompleteGoal(goal: Goal, steps: Step[]): Goal {
+  if (goal.status === "concluida") return goal;
+  if (computeProgress(goal, steps).total < 100 - 1e-6) return goal;
+  const now = nowIso();
+  return { ...goal, status: "concluida", completedAt: now, updatedAt: now };
+}
+
+/** Aplica `autoCompleteGoal` em todas as metas (usado ao carregar/importar). */
+function completeReachedGoals(state: AppState): AppState {
+  const stepsByGoal = new Map<string, Step[]>();
+  state.steps.forEach((step) => {
+    const list = stepsByGoal.get(step.goalId);
+    if (list) list.push(step);
+    else stepsByGoal.set(step.goalId, [step]);
+  });
+  let changed = false;
+  const goals = state.goals.map((goal) => {
+    const next = autoCompleteGoal(goal, stepsByGoal.get(goal.id) ?? []);
+    if (next !== goal) changed = true;
+    return next;
+  });
+  return changed ? { ...state, goals } : state;
+}
+
+/**
  * Chave usada pelo supabase-js no localStorage.
  * Usada para descartar a sessão quando o usuário não marca "Manter conectado".
  */
@@ -160,7 +188,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           const cloud = await cloudBackend.load(session.user.id);
           const isEmpty =
             cloud.goals.length === 0 && cloud.categories.length === 0;
-          const initial = isEmpty ? seededFor(session.user.id) : cloud;
+          const initial = completeReachedGoals(isEmpty ? seededFor(session.user.id) : cloud);
           if (cancelled) return;
           // vazio = primeira entrada: prev fica vazio para o efeito subir tudo
           prevRef.current = isEmpty ? EMPTY_STATE : cloud;
@@ -171,13 +199,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
           console.error("[smkpi] falha ao carregar do Supabase", error);
           if (cancelled) return;
           prevRef.current = local;
-          setState(local);
+          setState(completeReachedGoals(local));
           setMode("local");
         }
       } else {
         if (cancelled) return;
         prevRef.current = local;
-        setState(local);
+        setState(completeReachedGoals(local));
         setMode("local");
         if (!hasSeeded()) {
           markSeeded();
@@ -232,7 +260,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         const incoming = JSON.parse(event.newValue) as AppState;
         if (!incoming?.goals) return;
         prevRef.current = incoming;
-        setState(incoming);
+        setState(completeReachedGoals(incoming));
       } catch {
         /* ignora payload inválido */
       }
@@ -307,8 +335,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
         updatedAt: nowIso(),
         completedAt: null,
       };
-      patch((prev) => ({ ...prev, goals: [goal, ...prev.goals] }));
-      return goal;
+      const ready = autoCompleteGoal(goal, []);
+      patch((prev) => ({ ...prev, goals: [ready, ...prev.goals] }));
+      return ready;
     },
     [patch, state.settings.userId, state.categories],
   );
@@ -317,9 +346,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
     (id, patchData) => {
       patch((prev) => ({
         ...prev,
-        goals: prev.goals.map((g) =>
-          g.id === id ? { ...g, ...patchData, updatedAt: nowIso() } : g,
-        ),
+        goals: prev.goals.map((g) => {
+          if (g.id !== id) return g;
+          const merged = { ...g, ...patchData, updatedAt: nowIso() };
+          // reabrir explicitamente não deve reconcluir sozinho
+          if (patchData.status === "ativa") return merged;
+          return autoCompleteGoal(
+            merged,
+            prev.steps.filter((s) => s.goalId === id),
+          );
+        }),
       }));
     },
     [patch],
@@ -366,31 +402,67 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const toggleStep: StoreContextValue["toggleStep"] = useCallback(
     (stepId) => {
-      patch((prev) => ({
-        ...prev,
-        steps: prev.steps.map((s) =>
+      patch((prev) => {
+        const steps = prev.steps.map((s) =>
           s.id === stepId
             ? { ...s, done: !s.done, doneAt: !s.done ? nowIso().slice(0, 10) : null }
             : s,
-        ),
-      }));
+        );
+        const target = steps.find((s) => s.id === stepId);
+        const goals = target
+          ? prev.goals.map((g) =>
+              g.id === target.goalId
+                ? autoCompleteGoal(
+                    g,
+                    steps.filter((s) => s.goalId === g.id),
+                  )
+                : g,
+            )
+          : prev.goals;
+        return { ...prev, steps, goals };
+      });
     },
     [patch],
   );
 
   const updateStep: StoreContextValue["updateStep"] = useCallback(
     (stepId, patchData) => {
-      patch((prev) => ({
-        ...prev,
-        steps: prev.steps.map((s) => (s.id === stepId ? { ...s, ...patchData } : s)),
-      }));
+      patch((prev) => {
+        const steps = prev.steps.map((s) => (s.id === stepId ? { ...s, ...patchData } : s));
+        const target = steps.find((s) => s.id === stepId);
+        const goals = target
+          ? prev.goals.map((g) =>
+              g.id === target.goalId
+                ? autoCompleteGoal(
+                    g,
+                    steps.filter((s) => s.goalId === g.id),
+                  )
+                : g,
+            )
+          : prev.goals;
+        return { ...prev, steps, goals };
+      });
     },
     [patch],
   );
 
   const deleteStep: StoreContextValue["deleteStep"] = useCallback(
     (stepId) => {
-      patch((prev) => ({ ...prev, steps: prev.steps.filter((s) => s.id !== stepId) }));
+      patch((prev) => {
+        const removed = prev.steps.find((s) => s.id === stepId);
+        const steps = prev.steps.filter((s) => s.id !== stepId);
+        const goals = removed
+          ? prev.goals.map((g) =>
+              g.id === removed.goalId
+                ? autoCompleteGoal(
+                    g,
+                    steps.filter((s) => s.goalId === g.id),
+                  )
+                : g,
+            )
+          : prev.goals;
+        return { ...prev, steps, goals };
+      });
     },
     [patch],
   );
@@ -407,19 +479,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
           note,
           createdAt: nowIso(),
         };
-        const goals = prev.goals.map((g) =>
-          g.id === goalId
-            ? {
-                ...g,
-                metricCurrent: value,
-                updatedAt: nowIso(),
-                status:
-                  g.status === "concluida"
-                    ? ("concluida" as const)
-                    : g.status,
-              }
-            : g,
-        );
+        const goals = prev.goals.map((g) => {
+          if (g.id !== goalId) return g;
+          const updated: Goal = { ...g, metricCurrent: value, updatedAt: nowIso() };
+          // métrica + etapas: só conclui quando o progresso combinado chega a 100%
+          return autoCompleteGoal(
+            updated,
+            prev.steps.filter((s) => s.goalId === goalId),
+          );
+        });
         return { ...prev, progress: [...prev.progress, entry], goals };
       });
     },
@@ -760,7 +828,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       try {
         const parsed = JSON.parse(raw) as AppState;
         if (!parsed || !Array.isArray(parsed.goals)) return false;
-        patch(() => ({ ...EMPTY_STATE, ...parsed }));
+        patch(() => completeReachedGoals({ ...EMPTY_STATE, ...parsed }));
         return true;
       } catch {
         return false;
@@ -888,7 +956,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setMode("local");
     const local = getInitialState();
     prevRef.current = local;
-    setState(local);
+    setState(completeReachedGoals(local));
   }, []);
 
   /* ── Sincronizar sessão (login por OAuth) ──────────── */

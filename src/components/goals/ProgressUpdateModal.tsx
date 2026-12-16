@@ -19,7 +19,7 @@ export function ProgressUpdateModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const { state, addProgress, updateGoal } = useStore();
+  const { state, addProgress } = useStore();
   const { toast } = useToast();
   const [value, setValue] = useState("");
   const [note, setNote] = useState("");
@@ -43,10 +43,9 @@ export function ProgressUpdateModal({
 
   const submit = () => {
     addProgress(goal.id, numeric, note.trim(), date);
-    // se o progresso chegou a 100%, a meta é marcada como concluída
-    if (projected >= 100 && goal.status === "ativa") {
-      updateGoal(goal.id, { status: "concluida", completedAt: new Date().toISOString() });
-      toast("Meta concluída! 🏆");
+    // o store conclui a meta sozinho quando o progresso chega a 100%
+    if (projected >= 100 - 1e-6 && goal.status !== "concluida") {
+      toast("Meta concluída! Ela foi para Concluídas 🏆");
     } else {
       toast("Progresso atualizado.");
     }

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { useStore } from "@/lib/data/store";
 import { cn, formatDate } from "@/lib/utils";
+import { stepToggleCompletesGoal } from "@/lib/progress";
 import type { Step } from "@/lib/types";
 
 export function StepList({
@@ -18,7 +19,7 @@ export function StepList({
   steps: Step[];
   compact?: boolean;
 }) {
-  const { addStep, toggleStep, updateStep, deleteStep } = useStore();
+  const { state, addStep, toggleStep, updateStep, deleteStep } = useStore();
   const { toast } = useToast();
   const [newStep, setNewStep] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -33,6 +34,7 @@ export function StepList({
   };
 
   const ordered = [...steps].sort((a, b) => a.position - b.position);
+  const goal = state.goals.find((g) => g.id === goalId);
 
   const submit = () => {
     const value = newStep.trim();
@@ -53,7 +55,11 @@ export function StepList({
               )}
             >
               <button
-                onClick={() => toggleStep(step.id)}
+                onClick={() => {
+                  const completes = goal ? stepToggleCompletesGoal(goal, steps, step.id) : false;
+                  toggleStep(step.id);
+                  if (completes) toast("Meta concluída! Ela foi para Concluídas 🏆");
+                }}
                 className={cn(
                   "grid h-6 w-6 shrink-0 place-items-center rounded-lg border transition-all",
                   step.done

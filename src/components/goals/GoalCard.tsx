@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { useStore } from "@/lib/data/store";
 import { CADENCE_LABEL, PRIORITY_LABEL, PRIORITY_TONE } from "@/lib/constants";
-import { DEADLINE_TONE_CLASS } from "@/lib/progress";
+import { DEADLINE_TONE_CLASS, stepToggleCompletesGoal } from "@/lib/progress";
 import type { GoalView } from "@/lib/selectors";
 import { cn, formatDate, formatMetric } from "@/lib/utils";
 import { monthBadge, monthTitle } from "@/lib/goal-month";
@@ -188,7 +188,11 @@ export function GoalCard({
               <li key={step.id}>
                 <button
                   type="button"
-                  onClick={() => toggleStep(step.id)}
+                  onClick={() => {
+                    const completes = stepToggleCompletesGoal(view.goal, orderedSteps, step.id);
+                    toggleStep(step.id);
+                    if (completes) toast("Meta concluída! Ela foi para Concluídas 🏆");
+                  }}
                   className="group/step flex w-full items-center gap-2 rounded-lg px-1.5 py-[5px] text-left transition-colors hover:bg-ink/[0.03]"
                 >
                   <span

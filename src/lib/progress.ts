@@ -94,6 +94,17 @@ export function computeProgress(goal: Goal, steps: Step[]): ProgressBreakdown {
   };
 }
 
+/** Marcando esta etapa (ainda não concluída), a meta bate 100% e conclui? */
+export function stepToggleCompletesGoal(goal: Goal, steps: Step[], stepId: string): boolean {
+  if (goal.status === "concluida") return false;
+  const toggled = steps.map((s) =>
+    s.id === stepId ? { ...s, done: !s.done, doneAt: !s.done ? "2000-01-01" : null } : s,
+  );
+  const target = toggled.find((s) => s.id === stepId);
+  if (!target || !target.done) return false;
+  return computeProgress(goal, toggled).total >= 100 - 1e-6;
+}
+
 /** Progresso da meta em uma data passada (usado nos gráficos históricos). */
 export function progressAt(
   goal: Goal,
