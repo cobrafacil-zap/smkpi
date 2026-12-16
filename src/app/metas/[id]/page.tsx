@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
   Clock,
   Flag,
@@ -36,6 +37,7 @@ import {
 } from "@/lib/constants";
 import { DEADLINE_TONE_CLASS, paceLabel } from "@/lib/progress";
 import { cn, formatDate, formatMetric } from "@/lib/utils";
+import { monthTitle } from "@/lib/goal-month";
 
 export default function GoalDetailPage() {
   const params = useParams<{ id: string }>();
@@ -143,6 +145,14 @@ export default function GoalDetailPage() {
                   <span className="rounded-pill bg-ink/5 px-2 py-0.5 text-[11px] font-medium text-ink-faint">
                     {SCOPE_LABEL[goal.scope]}
                   </span>
+                  <Link
+                    href={`/metas?mes=${view.month}`}
+                    className="inline-flex items-center gap-1 rounded-pill bg-iris-soft px-2 py-0.5 text-[11px] font-semibold text-iris-dark transition-colors hover:bg-iris/15"
+                    title="Ver as metas deste mês"
+                  >
+                    <CalendarDays className="h-3 w-3" />
+                    {monthTitle(view.month)}
+                  </Link>
                   {goal.status === "concluida" ? (
                     <Badge tone="success" icon={<CheckCircle2 className="h-3 w-3" />}>
                       Concluída

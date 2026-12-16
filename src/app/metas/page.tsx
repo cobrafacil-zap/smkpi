@@ -1,7 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { LayoutGrid, List, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  List,
+  Plus,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Segmented } from "@/components/ui/Field";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -12,14 +21,25 @@ import { ProgressUpdateModal } from "@/components/goals/ProgressUpdateModal";
 import { useStore } from "@/lib/data/store";
 import { buildGoalViews, type GoalView } from "@/lib/selectors";
 import { CADENCE_LABEL, PRIORITY_LABEL } from "@/lib/constants";
+import {
+  MONTH_NAMES,
+  currentMonthKey,
+  isValidMonthKey,
+  monthTitle,
+  monthsOfYear,
+} from "@/lib/goal-month";
 import type { GoalCadence, GoalPriority, GoalStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type SortKey = "prazo" | "progresso" | "prioridade" | "criacao";
 type StatusFilter = "todas" | GoalStatus;
+type MonthFilter = string | "todas";
 
 export default function MetasPage() {
   const { state } = useStore();
+
+  const today = useMemo(() => new Date(), []);
+  const currentMonth = currentMonthKey(today);
 
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>("todas");
@@ -33,25 +53,76 @@ export default function MetasPage() {
   const [progressTarget, setProgressTarget] = useState<GoalView | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  // "?status=ativa" (links do dashboard) pré-filtram a lista
+  // filtro por mês: começa no mês atual; links (?mes=2026-11) abrem direto nele
+  const [month, setMonth] = useState<MonthFilter>(currentMonth);
+  const [year, setYear] = useState(today.getFullYear());
+  const urlReady = useRef(false);
+
+  // "?status=ativa" / "?priority=urgente" (links do dashboard) pré-filtram a lista
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const mes = params.get("mes");
+    const mesValido = isValidMonthKey(mes);
+
+    if (mesValido) {
+      setMonth(mes);
+      setYear(Number(mes.slice(0, 4)));
+    }
+
     const param = params.get("status");
     if (param === "ativa" || param === "concluida" || param === "pausada") {
       setStatus(param);
+      if (!mesValido) setMonth("todas");
     }
     const prio = params.get("priority");
     if (prio === "urgente" || prio === "alta" || prio === "media" || prio === "baixa") {
       setPriority(prio);
       setFiltersOpen(true);
+      if (!mesValido) setMonth("todas");
     }
+    urlReady.current = true;
   }, []);
 
+  // mantém o mês na URL (permite compartilhar/recarregar já no mês escolhido)
+  useEffect(() => {
+    if (!urlReady.current) return;
+    const url = new URL(window.location.href);
+    if (month === "todas") url.searchParams.delete("mes");
+    else url.searchParams.set("mes", month);
+    window.history.replaceState(null, "", url.toString());
+  }, [month]);
+
   const views = useMemo(() => buildGoalViews(state), [state]);
+
+  // cartões dos 12 meses do ano exibido
+  const monthCards = useMemo(
+    () =>
+      monthsOfYear(year).map((key, index) => {
+        const list = views.filter((v) => v.month === key);
+        const progress = list.length
+          ? list.reduce((acc, v) => acc + v.breakdown.total, 0) / list.length
+          : 0;
+        return {
+          key,
+          name: MONTH_NAMES[index],
+          total: list.length,
+          progress,
+          current: key === currentMonth,
+        };
+      }),
+    [views, year, currentMonth],
+  );
+
+  const changeYear = (delta: number) => {
+    const nextYear = year + delta;
+    setYear(nextYear);
+    if (month !== "todas") setMonth(`${nextYear}-${month.slice(5, 7)}`);
+  };
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     let list = views.filter((v) => {
+      if (month !== "todas" && v.month !== month) return false;
       if (category !== "todas" && v.goal.categoryId !== category) return false;
       if (status !== "todas" && v.goal.status !== status) return false;
       if (priority !== "todas" && v.goal.priority !== priority) return false;
@@ -83,7 +154,7 @@ export default function MetasPage() {
       return b.goal.createdAt.localeCompare(a.goal.createdAt);
     });
     return list;
-  }, [views, search, category, status, priority, cadence, sort]);
+  }, [views, search, category, status, priority, cadence, sort, month]);
 
   const activeFilters =
     (category !== "todas" ? 1 : 0) +
@@ -91,8 +162,146 @@ export default function MetasPage() {
     (priority !== "todas" ? 1 : 0) +
     (cadence !== "todas" ? 1 : 0);
 
+  const selectedMonthTotal = month !== "todas" ? filtered.length : 0;
+
   return (
     <div className="space-y-5">
+      {/* ── Metas por mês ─────────────────────────────── */}
+      <section className="card p-4" aria-label="Metas por mês">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="grid h-8 w-8 place-items-center rounded-lg bg-iris-soft text-iris-dark">
+              <CalendarDays className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="font-display text-[15px] font-bold leading-tight text-ink">
+                Metas por mês
+              </h2>
+              <p className="text-[11.5px] text-ink-faint">
+                Toque em um mês para ver só as metas dele
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => changeYear(-1)}
+              aria-label="Ano anterior"
+              className="grid h-8 w-8 place-items-center rounded-lg border border-line text-ink-soft transition-colors hover:border-iris/50 hover:text-ink"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="min-w-[42px] text-center font-display text-[14px] font-bold tabular text-ink">
+              {year}
+            </span>
+            <button
+              type="button"
+              onClick={() => changeYear(1)}
+              aria-label="Próximo ano"
+              disabled={year >= today.getFullYear() + 1}
+              className="grid h-8 w-8 place-items-center rounded-lg border border-line text-ink-soft transition-colors hover:border-iris/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMonth("todas")}
+              aria-pressed={month === "todas"}
+              className={cn(
+                "ml-1 h-8 rounded-lg border px-2.5 text-[12px] font-semibold transition-all",
+                month === "todas"
+                  ? "border-transparent bg-iris text-white shadow-card"
+                  : "border-line text-ink-soft hover:border-iris/50 hover:text-ink",
+              )}
+            >
+              Todas ({views.length})
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+          {monthCards.map((m) => {
+            const active = month === m.key;
+            return (
+              <button
+                key={m.key}
+                type="button"
+                data-month={m.key}
+                aria-pressed={active}
+                onClick={() => setMonth(active ? "todas" : m.key)}
+                title={`${monthTitle(m.key)} · ${m.total} ${m.total === 1 ? "meta" : "metas"}`}
+                className={cn(
+                  "flex flex-col gap-1.5 rounded-xl border p-2.5 text-left transition-all",
+                  active
+                    ? "border-transparent bg-iris text-white shadow-card"
+                    : m.total
+                      ? "border-line bg-surface hover:border-iris/50 hover:shadow-card"
+                      : "border-dashed border-line/70 opacity-60 hover:opacity-100",
+                )}
+              >
+                <span className="flex items-center justify-between gap-1">
+                  <span
+                    className={cn(
+                      "truncate text-[12.5px] font-bold",
+                      active ? "text-white" : "text-ink",
+                    )}
+                  >
+                    {m.name}
+                  </span>
+                  {m.current ? (
+                    <>
+                      <span
+                        className={cn(
+                          "h-1.5 w-1.5 shrink-0 rounded-full sm:hidden",
+                          active ? "bg-white" : "bg-iris",
+                        )}
+                        aria-label="Mês atual"
+                      />
+                      <span
+                        className={cn(
+                          "hidden shrink-0 rounded-pill px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wide sm:inline",
+                          active ? "bg-white/20 text-white" : "bg-iris-soft text-iris-dark",
+                        )}
+                      >
+                        atual
+                      </span>
+                    </>
+                  ) : null}
+                </span>
+                <span
+                  className={cn(
+                    "flex items-center justify-between gap-1 text-[11px] font-medium tabular",
+                    active ? "text-white/85" : "text-ink-faint",
+                  )}
+                >
+                  <span>{m.total === 0 ? "sem metas" : `${m.total} ${m.total === 1 ? "meta" : "metas"}`}</span>
+                  {m.total > 0 ? (
+                    <span className={cn("font-bold", active ? "text-white" : "text-iris")}>
+                      {Math.round(m.progress)}%
+                    </span>
+                  ) : null}
+                </span>
+                <span
+                  className={cn(
+                    "block h-1 w-full overflow-hidden rounded-full",
+                    active ? "bg-white/25" : "bg-ink/[0.06]",
+                  )}
+                >
+                  <span
+                    className="block h-full rounded-full transition-all"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, m.progress))}%`,
+                      background: active ? "#fff" : "#4F46E5",
+                    }}
+                  />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* barra de filtros */}
       <div className="card p-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -205,22 +414,59 @@ export default function MetasPage() {
         ) : null}
       </div>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] text-ink-faint">
-          {filtered.length} {filtered.length === 1 ? "meta" : "metas"}
-          {activeFilters ? " com filtros" : ""}
+          {month !== "todas" ? (
+            <>
+              <strong className="font-semibold text-ink-soft">{monthTitle(month)}</strong> ·{" "}
+              {filtered.length} {filtered.length === 1 ? "meta" : "metas"}
+              {monthCards.find((m) => m.key === month)?.total !== selectedMonthTotal
+                ? ` de ${monthCards.find((m) => m.key === month)?.total ?? 0}`
+                : ""}
+              {activeFilters ? " com filtros" : ""}
+            </>
+          ) : (
+            <>
+              {filtered.length} {filtered.length === 1 ? "meta" : "metas"}
+              {activeFilters ? " com filtros" : ""}
+            </>
+          )}
         </p>
+        {month !== "todas" ? (
+          <button
+            type="button"
+            onClick={() => setMonth("todas")}
+            className="text-[12px] font-semibold text-iris transition-colors hover:underline"
+          >
+            Ver todas as metas
+          </button>
+        ) : null}
       </div>
 
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Search className="h-5 w-5" />}
-          title="Nenhuma meta encontrada"
-          description="Ajuste os filtros ou cadastre uma nova meta para começar a acompanhar."
+          title={
+            month !== "todas"
+              ? `Nenhuma meta em ${monthTitle(month)}`
+              : "Nenhuma meta encontrada"
+          }
+          description={
+            month !== "todas"
+              ? "Troque de mês nos cartões acima ou veja todas as metas de uma vez."
+              : "Ajuste os filtros ou cadastre uma nova meta para começar a acompanhar."
+          }
           action={
-            <Button leadingIcon={<Plus className="h-4 w-4" />} onClick={() => setFormOpen(true)}>
-              Nova meta
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              {month !== "todas" ? (
+                <Button variant="secondary" onClick={() => setMonth("todas")}>
+                  Ver todas as metas
+                </Button>
+              ) : null}
+              <Button leadingIcon={<Plus className="h-4 w-4" />} onClick={() => setFormOpen(true)}>
+                Nova meta
+              </Button>
+            </div>
           }
         />
       ) : (
@@ -236,6 +482,7 @@ export default function MetasPage() {
               key={v.goal.id}
               view={v}
               compact={layout === "list"}
+              showMonth={month === "todas"}
               onOpenProgress={setProgressTarget}
             />
           ))}
@@ -245,12 +492,17 @@ export default function MetasPage() {
       <QuickGoalModal
         open={formOpen}
         onClose={() => setFormOpen(false)}
+        defaultMonth={month !== "todas" ? month : undefined}
         onAdvanced={() => {
           setFormOpen(false);
           setAdvancedOpen(true);
         }}
       />
-      <GoalFormModal open={advancedOpen} onClose={() => setAdvancedOpen(false)} />
+      <GoalFormModal
+        open={advancedOpen}
+        onClose={() => setAdvancedOpen(false)}
+        defaultMonth={month !== "todas" ? month : undefined}
+      />
       <ProgressUpdateModal
         view={progressTarget}
         open={Boolean(progressTarget)}

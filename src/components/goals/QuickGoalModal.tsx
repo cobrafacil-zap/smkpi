@@ -11,6 +11,7 @@ import { planGoal, suggestSteps } from "@/app/actions/ai";
 import { CADENCE_LABEL, PRIORITY_LABEL } from "@/lib/constants";
 import type { GoalCadence, GoalPriority } from "@/lib/types";
 import { cn, toISODate } from "@/lib/utils";
+import { currentMonthKey, derivedGoalMonth, isValidMonthKey } from "@/lib/goal-month";
 
 /**
  * Criação rápida: você escreve um briefing curto e a IA monta as etapas.
@@ -21,13 +22,16 @@ export function QuickGoalModal({
   onClose,
   onAdvanced,
   defaultCategoryId,
+  defaultMonth,
 }: {
   open: boolean;
   onClose: () => void;
   onAdvanced?: () => void;
   defaultCategoryId?: string;
+  /** Mês já selecionado na página (ex.: filtro de Novembro). */
+  defaultMonth?: string;
 }) {
-  const { state, addGoal, addStep } = useStore();
+  const { state, addGoal, addStep, saveGoalMonth } = useStore();
   const { toast } = useToast();
 
   const [briefing, setBriefing] = useState("");
@@ -35,6 +39,9 @@ export function QuickGoalModal({
   const [priority, setPriority] = useState<GoalPriority>("media");
   const [cadence, setCadence] = useState<GoalCadence>("sem-prazo");
   const [dueDate, setDueDate] = useState("");
+  const fallbackMonth = defaultMonth ?? currentMonthKey();
+  const [month, setMonth] = useState(fallbackMonth);
+  const [monthTouched, setMonthTouched] = useState(false);
   const [steps, setSteps] = useState<string[]>([]);
   const [metric, setMetric] = useState<{
     start: number;
@@ -53,6 +60,8 @@ export function QuickGoalModal({
     setPriority("media");
     setCadence("sem-prazo");
     setDueDate("");
+    setMonth(fallbackMonth);
+    setMonthTouched(false);
     setSteps([]);
     setMetric(null);
     setAiMessage("");
@@ -115,6 +124,15 @@ export function QuickGoalModal({
       finalSteps = result.data?.steps?.filter((s) => s.trim()) ?? [];
     }
 
+    const startDate = toISODate();
+    const derivedMonth = derivedGoalMonth({
+      dueDate: dueDate || null,
+      startDate,
+      completedAt: null,
+      createdAt: new Date().toISOString(),
+    });
+    const monthOverride = isValidMonthKey(month) && month !== derivedMonth ? month : null;
+
     const goal = addGoal({
       title,
       description: briefing.trim(),
@@ -122,7 +140,7 @@ export function QuickGoalModal({
       scope: state.categories.find((c) => c.id === categoryId)?.scope ?? "neutro",
       priority,
       cadence,
-      startDate: toISODate(),
+      startDate,
       dueDate: dueDate || null,
       metricStart: metric ? metric.start : null,
       metricCurrent: metric ? metric.current : null,
@@ -133,6 +151,7 @@ export function QuickGoalModal({
       notes: "",
     });
 
+    saveGoalMonth(goal.id, monthOverride);
     finalSteps.forEach((s) => addStep(goal.id, s));
     setCreating(false);
     toast(finalSteps.length ? `Meta criada com ${finalSteps.length} etapas!` : "Meta criada!");
@@ -338,7 +357,25 @@ export function QuickGoalModal({
               </Select>
             </Field>
             <Field label="Prazo final" optional>
-              <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <Input
+                type="date"
+                value={dueDate}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setDueDate(value);
+                  if (!monthTouched) setMonth(value ? value.slice(0, 7) : fallbackMonth);
+                }}
+              />
+            </Field>
+            <Field label="Mês de referência" hint="filtro por mês">
+              <Input
+                type="month"
+                value={month}
+                onChange={(e) => {
+                  setMonth(e.target.value);
+                  setMonthTouched(true);
+                }}
+              />
             </Field>
             <Field label="Período">
               <Select value={cadence} onChange={(e) => setCadence(e.target.value as GoalCadence)}>

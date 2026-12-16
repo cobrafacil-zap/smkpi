@@ -37,6 +37,7 @@ import { evaluateAchievements } from "@/lib/achievements";
 import { parseISODate, toISODate, uid } from "@/lib/utils";
 import { decodeFocusItem, encodeFocusItem, isFocusKey, type FocusItem } from "@/lib/focus";
 import { encodeHabitDays, isHabitDaysKey } from "@/lib/habit-days";
+import { decodeGoalMonths, encodeGoalMonth, isGoalMonthKey } from "@/lib/goal-month";
 
 export type Mode = "local" | "cloud";
 
@@ -82,6 +83,8 @@ export interface StoreContextValue {
   saveFocusItems: (items: FocusItem[]) => void;
   /* dias da semana de um hábito (vazio = qualquer dia) */
   saveHabitDays: (habitId: string, days: number[]) => void;
+  /* mês de referência de uma meta (null = volta ao automático pelo prazo/início) */
+  saveGoalMonth: (goalId: string, month: string | null) => void;
   /* metas recorrentes: renova o período automaticamente */
   rolloverRecurringGoals: () => string[];
   /* dados */
@@ -331,6 +334,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
         progress: prev.progress.filter((p) => p.goalId !== id),
         habits: prev.habits.map((h) => (h.goalId === id ? { ...h, goalId: null } : h)),
         dreams: prev.dreams.map((dr) => (dr.goalId === id ? { ...dr, goalId: null } : dr)),
+        achievements: prev.achievements.filter(
+          (a) => !(isGoalMonthKey(a.key) && a.key.startsWith(`meta-mes:${id}:`)),
+        ),
       }));
     },
     [patch],
@@ -585,6 +591,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
         );
         const record = days.length
           ? [{ ...encodeHabitDays(habitId, days), userId: prev.settings.userId }]
+          : [];
+        return { ...prev, achievements: [...kept, ...record] };
+      });
+    },
+    [patch],
+  );
+
+  const saveGoalMonth: StoreContextValue["saveGoalMonth"] = useCallback(
+    (goalId, month) => {
+      patch((prev) => {
+        const prefix = `meta-mes:${goalId}:`;
+        const kept = prev.achievements.filter(
+          (a) => !(isGoalMonthKey(a.key) && a.key.startsWith(prefix)),
+        );
+        const record = month
+          ? [{ ...encodeGoalMonth(goalId, month), userId: prev.settings.userId }]
           : [];
         return { ...prev, achievements: [...kept, ...record] };
       });
@@ -921,6 +943,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       updateSettings,
       saveFocusItems,
       saveHabitDays,
+      saveGoalMonth,
       rolloverRecurringGoals,
       resetDemo,
       clearAll,
@@ -961,6 +984,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       updateSettings,
       saveFocusItems,
       saveHabitDays,
+      saveGoalMonth,
       rolloverRecurringGoals,
       resetDemo,
       clearAll,

@@ -12,6 +12,7 @@ import {
 import { PRIORITY_ORDER } from "./constants";
 import { addDays, monthKey, parseISODate, startOfDay, toISODate } from "./utils";
 import { decodeHabitDays, isoWeekDay, weeklyTarget } from "./habit-days";
+import { decodeGoalMonths, effectiveGoalMonth } from "./goal-month";
 
 export interface GoalView {
   goal: Goal;
@@ -21,9 +22,12 @@ export interface GoalView {
   deadline: DeadlineInfo;
   category: AppState["categories"][number] | undefined;
   daysSinceUpdate: number;
+  /** Mês de referência (YYYY-MM) — usado no filtro por mês. */
+  month: string;
 }
 
 export function buildGoalViews(state: AppState, today: Date = new Date()): GoalView[] {
+  const monthOverrides = decodeGoalMonths(state.achievements);
   return state.goals.map((goal) => {
     const steps = state.steps.filter((s) => s.goalId === goal.id);
     const progress = state.progress
@@ -37,6 +41,7 @@ export function buildGoalViews(state: AppState, today: Date = new Date()): GoalV
       deadline: deadlineInfo(goal, today),
       category: state.categories.find((c) => c.id === goal.categoryId),
       daysSinceUpdate: daysSinceUpdate(goal, state.progress, today),
+      month: effectiveGoalMonth(goal, monthOverrides),
     };
   });
 }

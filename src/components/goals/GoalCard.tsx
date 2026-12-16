@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { CalendarClock, Check, MoreVertical, Pencil, Trash2, CheckCircle2, Link2, Plus, PauseCircle } from "lucide-react";
+import { CalendarClock, CalendarDays, Check, MoreVertical, Pencil, Trash2, CheckCircle2, Link2, Plus, PauseCircle } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
 import { ProgressBar } from "@/components/ui/Progress";
@@ -13,6 +13,7 @@ import { CADENCE_LABEL, PRIORITY_LABEL, PRIORITY_TONE } from "@/lib/constants";
 import { DEADLINE_TONE_CLASS } from "@/lib/progress";
 import type { GoalView } from "@/lib/selectors";
 import { cn, formatDate, formatMetric } from "@/lib/utils";
+import { monthBadge, monthTitle } from "@/lib/goal-month";
 import { GoalFormModal } from "./GoalFormModal";
 
 const VISIBLE_STEPS = 6;
@@ -21,10 +22,13 @@ export function GoalCard({
   view,
   onOpenProgress,
   compact = false,
+  showMonth = true,
 }: {
   view: GoalView;
   onOpenProgress?: (view: GoalView) => void;
   compact?: boolean;
+  /** Exibe o selo do mês de referência (oculto quando a lista já é de um mês só). */
+  showMonth?: boolean;
 }) {
   const { state, deleteGoal, toggleStep } = useStore();
   const { toast } = useToast();
@@ -83,6 +87,15 @@ export function GoalCard({
               <span className="rounded-pill bg-ink/5 px-1.5 py-0.5 text-ink-faint">
                 {CADENCE_LABEL[goal.cadence]}
               </span>
+              {showMonth ? (
+                <span
+                  className="inline-flex items-center gap-0.5 rounded-pill bg-iris-soft px-1.5 py-0.5 text-iris-dark"
+                  title={`Mês de referência: ${monthTitle(view.month)}`}
+                >
+                  <CalendarDays className="h-2.5 w-2.5" />
+                  {monthBadge(view.month)}
+                </span>
+              ) : null}
               {goal.status === "concluida" ? (
                 <Badge tone="success" icon={<CheckCircle2 className="h-2.5 w-2.5" />}>
                   Concluída

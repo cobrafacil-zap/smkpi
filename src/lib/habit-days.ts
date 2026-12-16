@@ -1,4 +1,5 @@
 import type { Achievement } from "./types";
+import { uid } from "./utils";
 
 /**
  * Dias da semana em que cada hábito deve ser cumprido.
@@ -41,7 +42,7 @@ export function decodeHabitDays(achievements: Achievement[]): Map<string, number
 export function encodeHabitDays(habitId: string, days: number[]): Achievement {
   const sorted = [...new Set(days)].filter((d) => d >= 1 && d <= 7).sort((a, b) => a - b);
   return {
-    id: `hd_${habitId}`,
+    id: uid(),
     userId: "",
     key: `${PREFIX}${habitId}:${sorted.join(",")}`,
     tier: 0,
