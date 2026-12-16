@@ -102,10 +102,13 @@ export default function MetasPage() {
         const progress = list.length
           ? list.reduce((acc, v) => acc + v.breakdown.total, 0) / list.length
           : 0;
+        const done = list.filter((v) => v.goal.status === "concluida").length;
         return {
           key,
           name: MONTH_NAMES[index],
           total: list.length,
+          done,
+          pending: list.length - done,
           progress,
           current: key === currentMonth,
         };
@@ -163,6 +166,8 @@ export default function MetasPage() {
     (cadence !== "todas" ? 1 : 0);
 
   const selectedMonthTotal = month !== "todas" ? filtered.length : 0;
+  const filteredDone = filtered.filter((v) => v.goal.status === "concluida").length;
+  const filteredPending = filtered.length - filteredDone;
 
   return (
     <div className="space-y-5">
@@ -230,7 +235,14 @@ export default function MetasPage() {
                 data-month={m.key}
                 aria-pressed={active}
                 onClick={() => setMonth(active ? "todas" : m.key)}
-                title={`${monthTitle(m.key)} · ${m.total} ${m.total === 1 ? "meta" : "metas"}`}
+                title={
+                  m.total
+                    ? `${monthTitle(m.key)} · ${m.total} ${m.total === 1 ? "meta" : "metas"} · ${m.pending} ${m.pending === 1 ? "pendente" : "pendentes"} · ${m.done} ${m.done === 1 ? "concluída" : "concluídas"}`
+                    : `${monthTitle(m.key)} · sem metas`
+                }
+                data-total={m.total}
+                data-pending={m.pending}
+                data-done={m.done}
                 className={cn(
                   "flex flex-col gap-1.5 rounded-xl border p-2.5 text-left transition-all",
                   active
@@ -282,6 +294,41 @@ export default function MetasPage() {
                     </span>
                   ) : null}
                 </span>
+                {m.total > 0 ? (
+                  <span
+                    className={cn(
+                      "flex items-center justify-between gap-1 text-[10px] font-semibold tabular",
+                      active ? "text-white/80" : "text-ink-faint",
+                    )}
+                  >
+                    <span
+                      className="inline-flex items-center gap-1 whitespace-nowrap"
+                      title={`${m.pending} ${m.pending === 1 ? "meta pendente" : "metas pendentes"}`}
+                    >
+                      <span
+                        className={cn(
+                          "h-1.5 w-1.5 shrink-0 rounded-full",
+                          active ? "bg-white/70" : "bg-amber",
+                        )}
+                      />
+                      {m.pending}
+                      <span className="hidden sm:inline">pend.</span>
+                    </span>
+                    <span
+                      className="inline-flex items-center gap-1 whitespace-nowrap"
+                      title={`${m.done} ${m.done === 1 ? "meta concluída" : "metas concluídas"}`}
+                    >
+                      <span
+                        className={cn(
+                          "h-1.5 w-1.5 shrink-0 rounded-full",
+                          active ? "bg-white" : "bg-jade",
+                        )}
+                      />
+                      {m.done}
+                      <span className="hidden sm:inline">conc.</span>
+                    </span>
+                  </span>
+                ) : null}
                 <span
                   className={cn(
                     "block h-1 w-full overflow-hidden rounded-full",
@@ -415,22 +462,39 @@ export default function MetasPage() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-ink-faint">
+        <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-ink-faint">
           {month !== "todas" ? (
             <>
-              <strong className="font-semibold text-ink-soft">{monthTitle(month)}</strong> ·{" "}
-              {filtered.length} {filtered.length === 1 ? "meta" : "metas"}
-              {monthCards.find((m) => m.key === month)?.total !== selectedMonthTotal
-                ? ` de ${monthCards.find((m) => m.key === month)?.total ?? 0}`
-                : ""}
-              {activeFilters ? " com filtros" : ""}
+              <strong className="font-semibold text-ink-soft">{monthTitle(month)}</strong>
+              <span aria-hidden className="text-line">
+                ·
+              </span>
+              <span>
+                {filtered.length} {filtered.length === 1 ? "meta" : "metas"}
+                {monthCards.find((m) => m.key === month)?.total !== selectedMonthTotal
+                  ? ` de ${monthCards.find((m) => m.key === month)?.total ?? 0}`
+                  : ""}
+                {activeFilters ? " com filtros" : ""}
+              </span>
             </>
           ) : (
-            <>
+            <span>
               {filtered.length} {filtered.length === 1 ? "meta" : "metas"}
               {activeFilters ? " com filtros" : ""}
-            </>
+            </span>
           )}
+          {filtered.length ? (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber" aria-hidden />
+                {filteredPending} {filteredPending === 1 ? "pendente" : "pendentes"}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-jade" aria-hidden />
+                {filteredDone} {filteredDone === 1 ? "concluída" : "concluídas"}
+              </span>
+            </>
+          ) : null}
         </p>
         {month !== "todas" ? (
           <button
