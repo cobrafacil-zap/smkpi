@@ -20,6 +20,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { GoalFormModal } from "@/components/goals/GoalFormModal";
 import { useStore } from "@/lib/data/store";
+import { currentMonthKey, endOfMonthDate, startOfMonthDate } from "@/lib/goal-month";
 import { suggestGoalsFromDream } from "@/app/actions/ai";
 import type { Dream } from "@/lib/types";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
@@ -101,8 +102,8 @@ export default function SonhosPage() {
       scope: "neutro",
       priority: "media",
       cadence: "sem-prazo",
-      startDate: new Date().toISOString().slice(0, 10),
-      dueDate: dream.desiredDate,
+      startDate: startOfMonthDate(currentMonthKey()),
+      dueDate: dream.desiredDate ? endOfMonthDate(dream.desiredDate.slice(0, 7)) : null,
       metricStart: 0,
       metricCurrent: 0,
       metricTarget: first.metricTarget,
@@ -122,8 +123,8 @@ export default function SonhosPage() {
       scope: "neutro",
       priority: "media",
       cadence: "sem-prazo",
-      startDate: new Date().toISOString().slice(0, 10),
-      dueDate: dream.desiredDate,
+      startDate: startOfMonthDate(currentMonthKey()),
+      dueDate: dream.desiredDate ? endOfMonthDate(dream.desiredDate.slice(0, 7)) : null,
       metricStart: 0,
       metricCurrent: 0,
       metricTarget: dream.estimatedValue ?? null,

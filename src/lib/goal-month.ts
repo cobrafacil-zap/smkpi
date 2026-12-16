@@ -111,3 +111,28 @@ export function monthsOfYear(year: number): string[] {
 export function currentMonthKey(today: Date = new Date()): string {
   return `${today.getFullYear()}-${`${today.getMonth() + 1}`.padStart(2, "0")}`;
 }
+
+/* ── Datas da meta são só mês ─────────────────────────────
+ * No banco `start_date` / `due_date` continuam sendo datas, mas o
+ * formulário trabalha apenas com o mês: o início vira o dia 1º e o prazo
+ * vira o último dia do mês — assim prazos, atrasos e recorrência seguem
+ * funcionando sem pedir dia ao usuário.
+ */
+
+/** "2026-11" → "2026-11-01" (início do mês). */
+export function startOfMonthDate(month: string): string {
+  return `${month}-01`;
+}
+
+/** "2026-02" → "2026-02-28" (último dia do mês). */
+export function endOfMonthDate(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  if (!y || !m) return `${month}-01`;
+  const last = new Date(y, m, 0).getDate();
+  return `${month}-${String(last).padStart(2, "0")}`;
+}
+
+/** "2026-11-30" → "2026-11" (vazio se não houver data). */
+export function dateToMonth(date: string | null | undefined): string {
+  return date ? date.slice(0, 7) : "";
+}

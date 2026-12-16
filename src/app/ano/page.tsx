@@ -10,7 +10,7 @@ import { Icon } from "@/components/ui/Icon";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useStore } from "@/lib/data/store";
 import { buildGoalViews } from "@/lib/selectors";
-import { formatDate } from "@/lib/utils";
+import { monthBadge } from "@/lib/goal-month";
 import { cn } from "@/lib/utils";
 
 export default function AnoPage() {
@@ -232,7 +232,7 @@ export default function AnoPage() {
                     </span>
                     <span className="mt-1 flex items-center gap-2">
                       <span className="text-[11px] text-ink-faint">
-                        {v.goal.dueDate ? formatDate(v.goal.dueDate) : "sem prazo"}
+                        {v.goal.dueDate ? monthBadge(v.goal.dueDate.slice(0, 7)) : "sem prazo"}
                       </span>
                       {v.goal.status === "concluida" ? (
                         <CheckCircle2 className="h-3.5 w-3.5 text-jade" />

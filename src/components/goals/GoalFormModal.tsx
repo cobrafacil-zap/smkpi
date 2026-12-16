@@ -17,13 +17,13 @@ import {
   UNIT_OPTIONS,
 } from "@/lib/constants";
 import type { Goal, GoalCadence, GoalPriority, GoalScope } from "@/lib/types";
-import { toISODate } from "@/lib/utils";
 import {
   currentMonthKey,
+  dateToMonth,
   decodeGoalMonths,
-  derivedGoalMonth,
   effectiveGoalMonth,
-  isValidMonthKey,
+  endOfMonthDate,
+  startOfMonthDate,
 } from "@/lib/goal-month";
 
 type TrackMode = "valor" | "etapas" | "misto";
@@ -58,10 +58,8 @@ export function GoalFormModal({ open, onClose, goal, defaultCategoryId, defaultM
   const [scope, setScope] = useState<GoalScope>("neutro");
   const [priority, setPriority] = useState<GoalPriority>("media");
   const [cadence, setCadence] = useState<GoalCadence>("sem-prazo");
-  const [startDate, setStartDate] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [month, setMonth] = useState("");
-  const [monthTouched, setMonthTouched] = useState(false);
+  const [startMonth, setStartMonth] = useState("");
+  const [dueMonth, setDueMonth] = useState("");
   const [parentGoalId, setParentGoalId] = useState("");
   const [mode, setMode] = useState<TrackMode>("valor");
   const [metricStart, setMetricStart] = useState("");
@@ -90,12 +88,17 @@ export function GoalFormModal({ open, onClose, goal, defaultCategoryId, defaultM
       setScope(goal.scope);
       setPriority(goal.priority);
       setCadence(goal.cadence);
-      setStartDate(goal.startDate ?? "");
-      setDueDate(goal.dueDate ?? "");
       const monthOverrides = decodeGoalMonths(state.achievements);
-      setMonth(effectiveGoalMonth(goal, monthOverrides));
-      // se a meta já tem mês fixado manualmente, mudar o prazo não sobrescreve
-      setMonthTouched(monthOverrides.has(goal.id));
+      const eff = effectiveGoalMonth(goal, monthOverrides);
+      let startM = dateToMonth(goal.startDate) || eff;
+      let dueM = dateToMonth(goal.dueDate);
+      // metas com "mês de referência" fixado antes passam a refletir esse mês
+      if (eff !== (dueM || startM)) {
+        if (dueM) dueM = eff;
+        else startM = eff;
+      }
+      setStartMonth(startM);
+      setDueMonth(dueM);
       setParentGoalId(goal.parentGoalId ?? "");
       const hasMetric = goal.metricTarget !== null;
       const stepCount = state.steps.filter((s) => s.goalId === goal.id).length;
@@ -123,10 +126,8 @@ export function GoalFormModal({ open, onClose, goal, defaultCategoryId, defaultM
       setScope(state.categories.find((c) => c.id === cat)?.scope ?? "neutro");
       setPriority("media");
       setCadence("sem-prazo");
-      setStartDate(toISODate());
-      setDueDate("");
-      setMonth(defaultMonth ?? currentMonthKey());
-      setMonthTouched(false);
+      setStartMonth(defaultMonth ?? currentMonthKey());
+      setDueMonth("");
       setParentGoalId("");
       setMode("valor");
       setMetricStart("");
@@ -147,12 +148,6 @@ export function GoalFormModal({ open, onClose, goal, defaultCategoryId, defaultM
     () => state.goals.filter((g) => g.id !== goal?.id && g.status === "ativa"),
     [state.goals, goal?.id],
   );
-
-  const syncMonth = (nextStart: string, nextDue: string) => {
-    if (monthTouched) return;
-    const ref = nextDue || nextStart;
-    setMonth(ref ? ref.slice(0, 7) : (defaultMonth ?? currentMonthKey()));
-  };
 
   const submit = () => {
     if (!title.trim()) {
@@ -176,8 +171,8 @@ export function GoalFormModal({ open, onClose, goal, defaultCategoryId, defaultM
       scope,
       priority,
       cadence,
-      startDate: startDate || null,
-      dueDate: dueDate || null,
+      startDate: startMonth ? startOfMonthDate(startMonth) : null,
+      dueDate: dueMonth ? endOfMonthDate(dueMonth) : null,
       parentGoalId: parentGoalId || null,
       metricStart: useMetric ? start : null,
       metricCurrent: useMetric ? current : null,
@@ -195,17 +190,10 @@ export function GoalFormModal({ open, onClose, goal, defaultCategoryId, defaultM
       .filter(Boolean);
     const edited = stepItems.map((s) => ({ id: s.id, title: s.title.trim() }));
 
-    const derivedMonth = derivedGoalMonth({
-      dueDate: dueDate || null,
-      startDate: startDate || null,
-      completedAt: goal?.completedAt ?? null,
-      createdAt: goal?.createdAt ?? new Date().toISOString(),
-    });
-    const monthOverride = isValidMonthKey(month) && month !== derivedMonth ? month : null;
-
     if (isEdit && goal) {
       updateGoal(goal.id, payload);
-      saveGoalMonth(goal.id, monthOverride);
+      // limpa eventual mês de referência antigo (agora o mês vem de início/prazo)
+      saveGoalMonth(goal.id, null);
 
       const original = state.steps.filter((s) => s.goalId === goal.id);
       const keptIds = new Set(edited.filter((s) => s.id).map((s) => s.id as string));
@@ -230,7 +218,6 @@ export function GoalFormModal({ open, onClose, goal, defaultCategoryId, defaultM
       toast("Meta e etapas atualizadas.");
     } else {
       const created = addGoal(payload);
-      saveGoalMonth(created.id, monthOverride);
       edited
         .map((s) => s.title.trim())
         .filter(Boolean)
@@ -248,7 +235,7 @@ export function GoalFormModal({ open, onClose, goal, defaultCategoryId, defaultM
       title,
       description,
       category: category?.name,
-      dueDate,
+      dueDate: dueMonth ? endOfMonthDate(dueMonth) : null,
     });
     setAiLoading(false);
     if (!result.available || !result.data?.steps?.length) {
@@ -545,43 +532,27 @@ export function GoalFormModal({ open, onClose, goal, defaultCategoryId, defaultM
           </Field>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Data de início" htmlFor="goal-start">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Mês de início" htmlFor="goal-start">
             <Input
               id="goal-start"
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                const value = e.target.value;
-                setStartDate(value);
-                syncMonth(value, dueDate);
-              }}
+              type="month"
+              value={startMonth}
+              onChange={(e) => setStartMonth(e.target.value)}
             />
           </Field>
-          <Field label="Prazo final" optional htmlFor="goal-due">
+          <Field label="Mês de prazo" optional hint="aparece no filtro por mês" htmlFor="goal-due">
             <Input
               id="goal-due"
-              type="date"
-              value={dueDate}
-              onChange={(e) => {
-                const value = e.target.value;
-                setDueDate(value);
-                syncMonth(startDate, value);
-              }}
-            />
-          </Field>
-          <Field label="Mês de referência" hint="usado no filtro por mês" htmlFor="goal-month">
-            <Input
-              id="goal-month"
               type="month"
-              value={month}
-              onChange={(e) => {
-                setMonth(e.target.value);
-                setMonthTouched(true);
-              }}
+              value={dueMonth}
+              onChange={(e) => setDueMonth(e.target.value)}
             />
           </Field>
         </div>
+        <p className="-mt-2 text-[11.5px] leading-relaxed text-ink-faint">
+          A meta entra no mês do prazo. Sem prazo, fica no mês de início.
+        </p>
 
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Prioridade">

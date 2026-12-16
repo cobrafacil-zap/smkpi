@@ -216,11 +216,11 @@ export default function GoalDetailPage() {
             <div className="flex items-center gap-4 text-[12px] text-ink-faint">
               <span className="inline-flex items-center gap-1.5">
                 <Clock className="h-3.5 w-3.5" />
-                {goal.dueDate ? `Prazo: ${formatDate(goal.dueDate)}` : "Sem prazo"}
+                {goal.dueDate ? `Prazo: ${monthTitle(goal.dueDate.slice(0, 7))}` : "Sem prazo"}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Flag className="h-3.5 w-3.5" />
-                Início: {goal.startDate ? formatDate(goal.startDate) : "—"}
+                Início: {goal.startDate ? monthTitle(goal.startDate.slice(0, 7)) : "—"}
               </span>
               <Badge tone="accent">{paceLabel(goal, breakdown.total)}</Badge>
             </div>
